@@ -1,0 +1,35 @@
+# Binaries
+qbittorrent-cleaner
+
+# Python files
+*.py
+__pycache__/
+*.pyc
+
+# Environment files
+.env
+.env.local
+
+# Git
+.git/
+.gitignore
+
+# Documentation
+README.md
+
+# Docker
+Dockerfile
+.dockerignore
+
+# Make
+Makefile
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
