@@ -2,6 +2,7 @@
 
 BINARY_NAME=qbittorrent-cleaner
 DOCKER_IMAGE=qbittorrent-cleaner:latest
+BUILD_PATH=build
 
 help:
 	@echo "Available commands:"
@@ -12,29 +13,19 @@ help:
 	@echo "  make docker-run         - Run in Docker container"
 
 build:
-	go build -o $(BINARY_NAME) main.go
+	mkdir -p $(BUILD_PATH)
+	go build -o $(BUILD_PATH)/$(BINARY_NAME) main.go
 
 run: build
-	./$(BINARY_NAME)
+	./$(BUILD_PATH)/$(BINARY_NAME)
 
 clean:
-	rm -f $(BINARY_NAME)
+	rm -f $(BUILD_PATH)/$(BINARY_NAME)
 
 docker-build:
 	docker build -t $(DOCKER_IMAGE) .
 
 docker-run:
 	docker run --rm \
-		-e QBITTORRENT_HOST \
-		-e QBITTORRENT_USERNAME \
-		-e QBITTORRENT_PASSWORD \
-		-e RADARR_HOST \
-		-e RADARR_API_KEY \
-		-e RADARR_CATEGORY \
-		-e SONARR_HOST \
-		-e SONARR_API_KEY \
-		-e SONARR_CATEGORY \
-		-e CLEAN_INTERVAL_MINUTES \
-		-e RUN_ONCE \
-		-e DEBUG \
+		--env-file=.env.local \
 		$(DOCKER_IMAGE)

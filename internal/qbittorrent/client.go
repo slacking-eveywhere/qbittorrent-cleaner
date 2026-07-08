@@ -189,7 +189,7 @@ func (c *Client) DeleteTorrents(hashes []string) error {
 
 	data := url.Values{}
 	data.Set("hashes", strings.Join(hashes, "|"))
-	data.Set("deleteFiles", "false")
+	data.Set("deleteFiles", "true")
 
 	resp, err := c.client.PostForm(c.getBaseURL()+"/api/v2/torrents/delete", data)
 	if err != nil {

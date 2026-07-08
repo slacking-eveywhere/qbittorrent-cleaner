@@ -19,6 +19,20 @@ type ContentItem struct {
 	Name string
 }
 
+type CleanParameter struct {
+	QbHost         string
+	QbUsername     string
+	QbPassword     string
+	RadarrHost     string
+	RadarrAPIKey   string
+	RadarrCategory string
+	SonarrHost     string
+	SonarrAPIKey   string
+	SonarrCategory string
+	Log            *logger.Logger
+	DryRun         bool
+}
+
 // fetchRadarrContent retrieves all movies from Radarr and converts them to ContentItems.
 // Returns nil if Radarr is not configured (empty host or API key).
 // Each movie's name is extracted from the originalFilePath for torrent matching.
@@ -73,10 +87,11 @@ func fetchSonarrContent(sonarrHost, sonarrAPIKey string, log *logger.Logger) ([]
 // 3. Compares torrents against content from all configured services
 // 4. Deletes torrents older than 2 months that don't exist in any service
 // Files are preserved (not deleted from disk).
-func cleanTorrents(qbHost, qbUsername, qbPassword, radarrHost, radarrAPIKey, sonarrHost, sonarrAPIKey, radarrCategory, sonarrCategory string, log *logger.Logger) error {
-	qb := qbittorrent.NewClient(qbHost, qbUsername, qbPassword)
+func cleanTorrents(cp CleanParameter) error {
+	log := cp.Log
+	qb := qbittorrent.NewClient(cp.QbHost, cp.QbUsername, cp.QbPassword)
 
-	log.Info("Logging into qBittorrent at %s", qbHost)
+	log.Info("Logging into qBittorrent at %s", cp.QbHost)
 	if err := qb.Login(); err != nil {
 		return fmt.Errorf("qBittorrent login failed: %w", err)
 	}
@@ -91,15 +106,15 @@ func cleanTorrents(qbHost, qbUsername, qbPassword, radarrHost, radarrAPIKey, son
 		wg            sync.WaitGroup
 	)
 
-	if radarrHost != "" && radarrAPIKey != "" {
+	if cp.RadarrHost != "" && cp.RadarrAPIKey != "" {
 		wg.Go(func() {
-			radarrContent, radarrErr = fetchRadarrContent(radarrHost, radarrAPIKey, log)
+			radarrContent, radarrErr = fetchRadarrContent(cp.RadarrHost, cp.RadarrAPIKey, log)
 		})
 	}
 
-	if sonarrHost != "" && sonarrAPIKey != "" {
+	if cp.SonarrHost != "" && cp.SonarrAPIKey != "" {
 		wg.Go(func() {
-			sonarrContent, sonarrErr = fetchSonarrContent(sonarrHost, sonarrAPIKey, log)
+			sonarrContent, sonarrErr = fetchSonarrContent(cp.SonarrHost, cp.SonarrAPIKey, log)
 		})
 	}
 
@@ -127,11 +142,11 @@ func cleanTorrents(qbHost, qbUsername, qbPassword, radarrHost, radarrAPIKey, son
 	var allTorrents []qbittorrent.Movie
 	categories := []string{}
 
-	if radarrHost != "" && radarrAPIKey != "" && radarrCategory != "" {
-		categories = append(categories, radarrCategory)
+	if cp.RadarrHost != "" && cp.RadarrAPIKey != "" && cp.RadarrCategory != "" {
+		categories = append(categories, cp.RadarrCategory)
 	}
-	if sonarrHost != "" && sonarrAPIKey != "" && sonarrCategory != "" {
-		categories = append(categories, sonarrCategory)
+	if cp.SonarrHost != "" && cp.SonarrAPIKey != "" && cp.SonarrCategory != "" {
+		categories = append(categories, cp.SonarrCategory)
 	}
 
 	if len(categories) == 0 {
@@ -182,10 +197,16 @@ func cleanTorrents(qbHost, qbUsername, qbPassword, radarrHost, radarrAPIKey, son
 		return nil
 	}
 
-	// log.Info("Removing %d torrents from qBittorrent", len(hashes))
-	// if err := qb.DeleteTorrents(hashes); err != nil {
-	// 	return fmt.Errorf("failed to delete torrents: %w", err)
-	// }
+	log.Info("Removing %d torrents from qBittorrent", len(hashes))
+
+	if cp.DryRun {
+		log.Info("Dry run enabled, skipping actual deletion")
+		return nil
+	}
+
+	if err := qb.DeleteTorrents(hashes); err != nil {
+		return fmt.Errorf("failed to delete torrents: %w", err)
+	}
 
 	log.Info("Successfully deleted %d torrents", len(hashes))
 	return nil
@@ -211,6 +232,8 @@ func main() {
 	intervalMinutesStr := getEnv("CLEAN_INTERVAL_MINUTES", "60")
 	debugMode := getEnv("DEBUG", "false") == "true"
 	runOnce := getEnv("RUN_ONCE", "false") == "true"
+
+	dryRun := getEnv("DRY_RUN", "false") == "true"
 
 	log := logger.New(debugMode)
 
@@ -246,6 +269,10 @@ func main() {
 		log.Info("qBittorrent Cleaner started in service mode")
 	}
 
+	if dryRun {
+		log.Info("Dry run mode enabled: no torrents will be deleted")
+	}
+
 	log.Info("Configuration:")
 	log.Info("  qBittorrent Host: %s", qbittorrentHost)
 	log.Info("  qBittorrent Username: %s", qbittorrentUsername)
@@ -270,8 +297,22 @@ func main() {
 	log.Info("  Debug Mode: %v", debugMode)
 
 	// Run cleanup
+
+	torrentCleanerParameter := CleanParameter{
+		QbHost:         qbittorrentHost,
+		QbUsername:     qbittorrentUsername,
+		QbPassword:     qbittorrentPassword,
+		RadarrHost:     radarrHost,
+		RadarrAPIKey:   radarrAPIKey,
+		RadarrCategory: radarrCategory,
+		SonarrHost:     sonarrHost,
+		SonarrAPIKey:   sonarrAPIKey,
+		SonarrCategory: sonarrCategory,
+		Log:            log,
+		DryRun:         dryRun,
+	}
 	log.Info("Running cleanup")
-	if err := cleanTorrents(qbittorrentHost, qbittorrentUsername, qbittorrentPassword, radarrHost, radarrAPIKey, sonarrHost, sonarrAPIKey, radarrCategory, sonarrCategory, log); err != nil {
+	if err := cleanTorrents(torrentCleanerParameter); err != nil {
 		log.Error("Cleanup failed: %v", err)
 		os.Exit(1)
 	}
@@ -290,7 +331,7 @@ func main() {
 
 	for range ticker.C {
 		log.Info("Starting scheduled cleanup")
-		if err := cleanTorrents(qbittorrentHost, qbittorrentUsername, qbittorrentPassword, radarrHost, radarrAPIKey, sonarrHost, sonarrAPIKey, radarrCategory, sonarrCategory, log); err != nil {
+		if err := cleanTorrents(torrentCleanerParameter); err != nil {
 			log.Error("Cleanup failed: %v", err)
 		} else {
 			log.Info("Scheduled cleanup completed successfully")
