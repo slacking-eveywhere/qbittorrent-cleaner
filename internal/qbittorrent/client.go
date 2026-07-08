@@ -3,6 +3,7 @@ package qbittorrent
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
@@ -54,21 +55,29 @@ func NewClient(host, username, password string) *Client {
 	}
 }
 
-// getBaseURL extracts the base URL from the host string.
-// It handles URLs with schemes (https://host:port) by removing the port
-// if present after the scheme separator.
+// getBaseURL normalizes and returns host as scheme://host, preserving port.
+// If scheme is missing, http:// is assumed.
 func (c *Client) getBaseURL() string {
-	if strings.Contains(c.host, "://") {
-		lastColonIdx := strings.LastIndex(c.host, ":")
-		schemeEndIdx := strings.Index(c.host, "://")
-		if schemeEndIdx != -1 && lastColonIdx > schemeEndIdx+2 {
-			return c.host[:lastColonIdx]
-		}
-		return c.host
+	host := strings.TrimSpace(c.host)
+	if host == "" {
+		return ""
+	}
+	if !strings.Contains(host, "://") {
+		host = "http://" + host
 	}
 
-	splittedHost := strings.Split(c.host, ":")
-	return splittedHost[0]
+	u, err := url.Parse(host)
+	if err != nil {
+		return host
+	}
+	if u.Scheme == "" {
+		u.Scheme = "http"
+	}
+	if u.Host == "" {
+		u.Host = u.Path
+		u.Path = ""
+	}
+	return u.Scheme + "://" + u.Host
 }
 
 // Login authenticates with the qBittorrent Web API.
@@ -92,8 +101,22 @@ func (c *Client) Login() error {
 	}
 	defer resp.Body.Close()
 
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return fmt.Errorf("read login response failed: %w", err)
+	}
+
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("login failed with status: %d", resp.StatusCode)
+		snippet := string(body)
+		if len(snippet) > 300 {
+			snippet = snippet[:300] + "..."
+		}
+		return fmt.Errorf("login failed with status %d: %s", resp.StatusCode, snippet)
+	}
+
+	status := strings.TrimSpace(string(body))
+	if status != "Ok." {
+		return fmt.Errorf("login failed: unexpected response body %q", status)
 	}
 
 	return nil
@@ -108,8 +131,21 @@ func (c *Client) GetTorrents() ([]Torrent, error) {
 	}
 	defer resp.Body.Close()
 
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, fmt.Errorf("read torrents response failed: %w", err)
+	}
+
+	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
+		snippet := string(body)
+		if len(snippet) > 300 {
+			snippet = snippet[:300] + "..."
+		}
+		return nil, fmt.Errorf("get torrents failed with status %d: %s", resp.StatusCode, snippet)
+	}
+
 	var torrents []Torrent
-	if err := json.NewDecoder(resp.Body).Decode(&torrents); err != nil {
+	if err := json.Unmarshal(body, &torrents); err != nil {
 		return nil, fmt.Errorf("decode torrents failed: %w", err)
 	}
 

@@ -64,6 +64,14 @@ func (c *Client) GetMovies() ([]Movie, error) {
 		return nil, fmt.Errorf("read response failed: %w", err)
 	}
 
+	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
+		snippet := string(body)
+		if len(snippet) > 300 {
+			snippet = snippet[:300] + "..."
+		}
+		return nil, fmt.Errorf("get movies returned status %d: %s", resp.StatusCode, snippet)
+	}
+
 	var movies []movieResponse
 	if err := json.Unmarshal(body, &movies); err != nil {
 		return nil, fmt.Errorf("decode movies failed: %w", err)
@@ -71,10 +79,15 @@ func (c *Client) GetMovies() ([]Movie, error) {
 
 	var result []Movie
 	for _, movie := range movies {
-		if movie.MovieFile != nil && movie.MovieFile.OriginalFilePath != "" {
-			parts := strings.Split(movie.MovieFile.OriginalFilePath, "/")
-			if len(parts) > 0 {
-				result = append(result, Movie{Name: parts[0]})
+		if movie.MovieFile == nil || movie.MovieFile.OriginalFilePath == "" {
+			continue
+		}
+
+		normalizedPath := strings.ReplaceAll(movie.MovieFile.OriginalFilePath, "\\", "/")
+		for part := range strings.SplitSeq(normalizedPath, "/") {
+			if part != "" {
+				result = append(result, Movie{Name: part})
+				break
 			}
 		}
 	}

@@ -92,19 +92,15 @@ func cleanTorrents(qbHost, qbUsername, qbPassword, radarrHost, radarrAPIKey, son
 	)
 
 	if radarrHost != "" && radarrAPIKey != "" {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			radarrContent, radarrErr = fetchRadarrContent(radarrHost, radarrAPIKey, log)
-		}()
+		})
 	}
 
 	if sonarrHost != "" && sonarrAPIKey != "" {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			sonarrContent, sonarrErr = fetchSonarrContent(sonarrHost, sonarrAPIKey, log)
-		}()
+		})
 	}
 
 	wg.Wait()

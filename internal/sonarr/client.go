@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -76,6 +77,14 @@ func (c *Client) GetSeries() ([]Series, error) {
 		return nil, fmt.Errorf("read series response failed: %w", err)
 	}
 
+	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
+		snippet := string(body)
+		if len(snippet) > 300 {
+			snippet = snippet[:300] + "..."
+		}
+		return nil, fmt.Errorf("get series returned status %d: %s", resp.StatusCode, snippet)
+	}
+
 	var allSeries []seriesResponse
 	if err := json.Unmarshal(body, &allSeries); err != nil {
 		return nil, fmt.Errorf("decode series failed: %w", err)
@@ -88,7 +97,7 @@ func (c *Client) GetSeries() ([]Series, error) {
 	for _, series := range allSeries {
 		episodeFiles, err := c.getEpisodeFilesForSeries(series.ID)
 		if err != nil {
-			// Log but continue with other series
+			log.Printf("sonarr: get episode files failed for series %d: %v", series.ID, err)
 			continue
 		}
 
@@ -99,15 +108,16 @@ func (c *Client) GetSeries() ([]Series, error) {
 			if episode.SceneName != "" {
 				name = episode.SceneName
 			} else if episode.OriginalFilePath != "" {
-				// Extract first folder from originalFilePath
-				parts := strings.Split(episode.OriginalFilePath, "/")
-				if len(parts) > 0 && parts[0] != "" {
-					name = parts[0]
+				// Extract first non-empty folder from originalFilePath
+				for part := range strings.SplitSeq(episode.OriginalFilePath, "/") {
+					if part != "" {
+						name = part
+						break
+					}
 				}
 			} else if episode.Path != "" {
 				// Fallback to first folder from path
-				parts := strings.Split(episode.Path, "/")
-				for _, part := range parts {
+				for part := range strings.SplitSeq(episode.Path, "/") {
 					if part != "" {
 						name = part
 						break
@@ -146,6 +156,14 @@ func (c *Client) getEpisodeFilesForSeries(seriesID int) ([]episodeFileResponse, 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return nil, fmt.Errorf("read episode files response failed: %w", err)
+	}
+
+	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
+		snippet := string(body)
+		if len(snippet) > 300 {
+			snippet = snippet[:300] + "..."
+		}
+		return nil, fmt.Errorf("get episode files returned status %d: %s", resp.StatusCode, snippet)
 	}
 
 	var episodeFiles []episodeFileResponse
